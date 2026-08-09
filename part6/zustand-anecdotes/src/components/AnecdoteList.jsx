@@ -2,9 +2,16 @@ import useAnecdoteStore from '../store'
 
 const AnecdoteList = () => {
   const anecdotes = useAnecdoteStore((state) => state.anecdotes)
+  const filter = useAnecdoteStore((state) => state.filter)
   const vote = useAnecdoteStore((state) => state.vote)
 
-  const sortedAnecdotes = anecdotes.toSorted((a, b) => b.votes - a.votes)
+  const filteredAnecdotes = anecdotes.filter((anecdote) =>
+    anecdote.content.toLowerCase().includes(filter.toLowerCase()),
+  )
+
+  const sortedAnecdotes = filteredAnecdotes.toSorted(
+    (a, b) => b.votes - a.votes,
+  )
 
   return (
     <div>
