@@ -1,28 +1,28 @@
-import { useEffect } from 'react'
+import useAnecdotes from './hooks/useAnecdotes'
 import AnecdoteForm from './components/AnecdoteForm'
 import AnecdoteList from './components/AnecdoteList'
-import Filter from './components/Filter'
-import useAnecdoteStore from './store'
-import anecdoteService from './services/anecdotes'
-
+import Notification from './components/Notification'
 const App = () => {
-  const initialize = useAnecdoteStore((state) => state.initialize)
+  const { anecdotes, isPending, isError, addAnecdote } = useAnecdotes()
 
-  useEffect(() => {
-    anecdoteService.getAll().then((anecdotes) => {
-      initialize(anecdotes)
-    })
-  }, [initialize])
+  if (isPending) {
+    return <div>loading...</div>
+  }
+
+  if (isError) {
+    return (
+      <div>anecdote service is not available due to problems in server</div>
+    )
+  }
 
   return (
     <div>
-      <h2>Anecdotes</h2>
+      <Notification />
+      <h3>Anecdote of the day</h3>
 
-      <Filter />
+      <AnecdoteList anecdotes={anecdotes} />
 
-      <AnecdoteList />
-
-      <AnecdoteForm />
+      <AnecdoteForm onSubmit={addAnecdote} />
     </div>
   )
 }

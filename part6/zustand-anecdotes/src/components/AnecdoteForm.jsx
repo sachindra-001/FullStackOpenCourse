@@ -1,20 +1,23 @@
-import useAnecdoteStore from '../store'
+import { useContext } from 'react'
+import NotificationContext from '../NotificationContext'
 
-const AnecdoteForm = () => {
-  const addAnecdote = useAnecdoteStore((state) => state.addAnecdote)
+const AnecdoteForm = ({ onSubmit }) => {
+  const { setNotification } = useContext(NotificationContext)
 
-  const createAnecdote = (event) => {
+  const createAnecdote = async (event) => {
     event.preventDefault()
 
     const content = event.target.anecdote.value
 
-    if (content.trim() === '') {
+    if (content.trim().length < 5) {
       return
     }
 
-    addAnecdote(content)
+    await onSubmit(content)
 
-    event.target.anecdote.value = ''
+    setNotification(`New anecdote: "${content}" added`)
+
+    event.target.reset()
   }
 
   return (
@@ -23,8 +26,6 @@ const AnecdoteForm = () => {
 
       <form onSubmit={createAnecdote}>
         <input name="anecdote" />
-
-        <br />
 
         <button type="submit">create</button>
       </form>
