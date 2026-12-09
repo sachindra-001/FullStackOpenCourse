@@ -1,21 +1,20 @@
-import { useState, useEffect } from 'react'
-import {
-  Routes,
-  Route,
-  Link,
-  Navigate,
-  useNavigate,
-  useParams,
-} from 'react-router-dom'
-import { AppBar, Toolbar, Typography, Button } from '@mui/material'
-import { Box, Card, CardContent } from '@mui/material'
-import Blog from './components/Blog'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { Box, Stack, Typography } from '@mui/material'
+import NavBar from './components/NavBar'
 import Notification from './components/Notification'
-import Togglable from './components/Togglable'
-import BlogForm from './components/BlogForm'
+import BlogList from './components/BlogList'
+import BlogView from './components/BlogView'
+import CreateBlog from './components/CreateBlog'
 import LoginForm from './components/LoginForm'
+import RegisterForm from './components/RegisterForm'
+import UserProfile from './components/UserProfile'
+import EditProfileForm from './components/EditProfileForm'
+import Dashboard from './components/Dashboard'
 import blogService from './services/blogs'
 import loginService from './services/login'
+import userService from './services/users'
+import commentService from './services/comments'
 
 const App = () => {
   const [blogs, setBlogs] = useState([])
@@ -25,240 +24,324 @@ const App = () => {
   const [password, setPassword] = useState('')
 
   const [notification, setNotification] = useState(null)
+  const [search, setSearch] = useState('')
 
+  const notificationTimer = useRef(null)
   const navigate = useNavigate()
 
   useEffect(() => {
-    blogService.getAll().then((blogs) => setBlogs(blogs))
-  }, [])
+    let active = true
+
+    blogService
+      .getAll(search)
+      .then((data) => {
+        if (active) setBlogs(data)
+      })
+      .catch(() => {
+        if (active) setBlogs([])
+      })
+
+    return () => {
+      active = false
+    }
+  }, [search])
 
   useEffect(() => {
     const loggedUserJSON = window.localStorage.getItem('loggedNoteappUser')
 
     if (loggedUserJSON) {
-      const user = JSON.parse(loggedUserJSON)
-      setUser(user)
-      blogService.setToken(user.token)
+      const loggedUser = JSON.parse(loggedUserJSON)
+      setUser(loggedUser)
+      blogService.setToken(loggedUser.token)
+      userService.setToken(loggedUser.token)
+      commentService.setToken(loggedUser.token)
     }
   }, [])
 
-  const addBlog = async (blogObject) => {
-    const returnedBlog = await blogService.create(blogObject)
+  const showNotification = (message, severity = 'success') => {
+    if (notificationTimer.current) {
+      clearTimeout(notificationTimer.current)
+    }
 
-    setBlogs(blogs.concat(returnedBlog))
+    setNotification({ message, severity })
 
-    setNotification(
-      `a new blog ${returnedBlog.title} by ${returnedBlog.author} added`,
-    )
-
-    setTimeout(() => {
+    notificationTimer.current = setTimeout(() => {
       setNotification(null)
     }, 5000)
-
-    navigate('/')
   }
 
-  const deleteBlog = async (id) => {
-    if (window.confirm('Remove this blog?')) {
-      await blogService.remove(id)
+  const addBlog = async (blogObject) => {
+    try {
+      const returnedBlog = await blogService.create(blogObject)
 
-      setBlogs(blogs.filter((blog) => blog.id !== id))
+      setBlogs((prev) => prev.concat(returnedBlog))
+
+      showNotification(
+        `a new blog ${returnedBlog.title} by ${returnedBlog.author} added`,
+      )
 
       navigate('/')
+    } catch (err) {
+      showNotification(
+        err.response?.data?.error || 'Could not create blog.',
+        'error',
+      )
     }
   }
 
-  const updateLikes = async (blog) => {
-    const updatedBlog = await blogService.update(blog.id, blog)
+  const deleteBlog = async (id, { redirect = true } = {}) => {
+    if (window.confirm('Remove this blog?')) {
+      try {
+        await blogService.remove(id)
 
-    setBlogs(blogs.map((b) => (b.id === updatedBlog.id ? updatedBlog : b)))
+        setBlogs((prev) => prev.filter((blog) => blog.id !== id))
+
+        if (redirect) {
+          navigate('/')
+        }
+        return true
+      } catch (err) {
+        showNotification(
+          err.response?.data?.error || 'Could not delete blog.',
+          'error',
+        )
+      }
+    }
+    return false
+  }
+
+  const toggleLike = async (blog) => {
+    if (!user) return null
+
+    const userId = user.id
+    const likedBy = blog.likedBy || []
+    const alreadyLiked = userId ? likedBy.includes(userId) : false
+
+    const optimisticBlog = {
+      ...blog,
+      likes: alreadyLiked
+        ? Math.max(0, (blog.likes || 1) - 1)
+        : (blog.likes || 0) + 1,
+      likedBy: userId
+        ? alreadyLiked
+          ? likedBy.filter((id) => id !== userId)
+          : likedBy.concat(userId)
+        : likedBy,
+    }
+
+    setBlogs((prev) =>
+      prev.map((b) => (b.id === blog.id ? optimisticBlog : b)),
+    )
+
+    try {
+      const updatedBlog = await blogService.toggleLike(blog.id)
+      setBlogs((prev) =>
+        prev.map((b) => (b.id === updatedBlog.id ? updatedBlog : b)),
+      )
+      return updatedBlog
+    } catch {
+      setBlogs((prev) => prev.map((b) => (b.id === blog.id ? blog : b)))
+      showNotification('Could not update like. Please try again.', 'error')
+      return null
+    }
   }
 
   const handleLogin = async (event) => {
     event.preventDefault()
 
     try {
-      const user = await loginService.login({
-        username,
+      const loggedUser = await loginService.login({
+        username: username.trim(),
         password,
       })
 
-      window.localStorage.setItem('loggedNoteappUser', JSON.stringify(user))
+      window.localStorage.setItem(
+        'loggedNoteappUser',
+        JSON.stringify(loggedUser),
+      )
 
-      blogService.setToken(user.token)
-      setUser(user)
+      blogService.setToken(loggedUser.token)
+      userService.setToken(loggedUser.token)
+      commentService.setToken(loggedUser.token)
+      setUser(loggedUser)
 
-      setNotification(`Welcome ${user.name}`)
-
-      setTimeout(() => {
-        setNotification(null)
-      }, 5000)
+      showNotification(`Welcome ${loggedUser.name}`)
 
       setUsername('')
       setPassword('')
 
       navigate('/')
-    } catch (exception) {
-      setNotification('wrong username or password')
-
-      setTimeout(() => {
-        setNotification(null)
-      }, 5000)
+    } catch {
+      showNotification('wrong username or password', 'error')
     }
+  }
+
+  const handleRegister = async (userData) => {
+    await userService.register(userData)
+
+    showNotification('Account created successfully. Please log in.')
+
+    navigate('/login')
   }
 
   const handleLogout = () => {
     window.localStorage.removeItem('loggedNoteappUser')
+    blogService.setToken(null)
+    userService.setToken(null)
+    commentService.setToken(null)
     setUser(null)
     navigate('/')
   }
-  const BlogList = () => (
-    <>
-      <h2>blogs</h2>
 
-      <Notification message={notification} />
-
-      {user && (
-        <>
-          <p>
-            {user.name} logged in
-            <button onClick={handleLogout}>logout</button>
-          </p>
-        </>
-      )}
-
-      {[...blogs]
-        .sort((a, b) => b.likes - a.likes)
-        .map((blog) => (
-          <Blog key={blog.id} blog={blog} />
-        ))}
-    </>
-  )
-  const BlogView = () => {
-    const { id } = useParams()
-
-    const blog = blogs.find((b) => b.id === id)
-
-    if (!blog) {
-      return null
+  const handleProfileUpdated = (updatedUser) => {
+    const mergedUser = {
+      ...user,
+      id: updatedUser.id,
+      name: updatedUser.name,
     }
-    return (
-      <Box sx={{ maxWidth: 700, margin: '40px auto' }}>
-        <Card elevation={4}>
-          <CardContent>
-            <Typography variant="h4" gutterBottom>
-              {blog.title}
-            </Typography>
-
-            <Typography variant="subtitle1" color="text.secondary" gutterBottom>
-              by {blog.author}
-            </Typography>
-
-            <Typography component="div" sx={{ marginBottom: 2 }}>
-              <Link href={blog.url} target="_blank" rel="noopener noreferrer">
-                {blog.url}
-              </Link>
-            </Typography>
-
-            <Typography variant="body1">Likes: {blog.likes}</Typography>
-
-            {user && (
-              <Button
-                variant="contained"
-                onClick={() =>
-                  updateLikes({
-                    ...blog,
-                    likes: blog.likes + 1,
-                  })
-                }
-                sx={{ marginTop: 2 }}
-              >
-                Like
-              </Button>
-            )}
-
-            <Typography
-              variant="body2"
-              color="text.secondary"
-              sx={{ marginTop: 3 }}
-            >
-              Added by {blog.user.name}
-            </Typography>
-          </CardContent>
-        </Card>
-      </Box>
-    )
+    window.localStorage.setItem('loggedNoteappUser', JSON.stringify(mergedUser))
+    setUser(mergedUser)
+    showNotification('Profile updated successfully')
   }
-  const CreateBlog = () => (
-    <div>
-      <h2>Create New Blog</h2>
 
-      <BlogForm createBlog={addBlog} />
-    </div>
-  )
+  const handleSearch = useCallback((value) => {
+    setSearch(value)
+  }, [])
+
   return (
-    <div>
-      <AppBar position="static">
-        <Toolbar>
-          <Typography variant="h6" sx={{ flexGrow: 1 }}>
-            Blog List
-          </Typography>
+    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
 
-          <Button color="inherit" component={Link} to="/">
-            Blogs
-          </Button>
+      <NavBar user={user} onLogout={handleLogout} />
 
-          {!user && (
-            <Button color="inherit" component={Link} to="/login">
-              Login
-            </Button>
-          )}
+      <Notification
+        message={notification?.message}
+        severity={notification?.severity}
+      />
 
-          {user && (
-            <>
-              <Button color="inherit" component={Link} to="/create">
-                Create New
-              </Button>
-
-              <Typography sx={{ mx: 2 }}>{user.name} logged in</Typography>
-
-              <Button color="inherit" onClick={handleLogout}>
-                Logout
-              </Button>
-            </>
-          )}
-        </Toolbar>
-      </AppBar>
-
-      <Routes>
-        <Route path="/" element={<BlogList />} />
-
-        <Route path="/blogs/:id" element={<BlogView />} />
-
-        <Route
-          path="/login"
-          element={
-            user ? (
-              <Navigate replace to="/" />
-            ) : (
-              <LoginForm
-                username={username}
-                password={password}
-                setUsername={setUsername}
-                setPassword={setPassword}
-                handleLogin={handleLogin}
-                notification={notification}
+      <Box
+        component="main"
+        id="main"
+        tabIndex={-1}
+        sx={{ flexGrow: 1, outline: 'none' }}
+      >
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <BlogList
+                blogs={blogs}
+                user={user}
+                search={search}
+                onSearch={handleSearch}
+                deleteBlog={deleteBlog}
+                toggleLike={toggleLike}
               />
-            )
-          }
-        />
+            }
+          />
 
-        <Route
-          path="/create"
-          element={user ? <CreateBlog /> : <Navigate replace to="/login" />}
-        />
-      </Routes>
-    </div>
+          <Route
+            path="/blogs/:id"
+            element={<BlogView user={user} toggleLike={toggleLike} />}
+          />
+
+          <Route
+            path="/users/:id"
+            element={<UserProfile currentUser={user} />}
+          />
+
+          <Route
+            path="/profile/edit"
+            element={
+              user ? (
+                <EditProfileForm
+                  currentUser={user}
+                  onProfileUpdated={handleProfileUpdated}
+                />
+              ) : (
+                <Navigate replace to="/login" />
+              )
+            }
+          />
+
+          <Route
+            path="/login"
+            element={
+              user ? (
+                <Navigate replace to="/" />
+              ) : (
+                <LoginForm
+                  username={username}
+                  password={password}
+                  setUsername={setUsername}
+                  setPassword={setPassword}
+                  handleLogin={handleLogin}
+                />
+              )
+            }
+          />
+
+          <Route
+            path="/register"
+            element={
+              user ? (
+                <Navigate replace to="/" />
+              ) : (
+                <RegisterForm onRegister={handleRegister} />
+              )
+            }
+          />
+
+          <Route
+            path="/dashboard"
+            element={
+              user ? (
+                <Dashboard onDeleteBlog={deleteBlog} />
+              ) : (
+                <Navigate replace to="/login" />
+              )
+            }
+          />
+
+          <Route
+            path="/create"
+            element={
+              user ? (
+                <CreateBlog addBlog={addBlog} />
+              ) : (
+                <Navigate replace to="/login" />
+              )
+            }
+          />
+        </Routes>
+      </Box>
+
+      <Box
+        component="footer"
+        sx={{ borderTop: '1px solid', borderColor: 'divider', mt: 4 }}
+      >
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1}
+          sx={{
+            maxWidth: 1180,
+            mx: 'auto',
+            px: { xs: 2, sm: 3 },
+            py: 3,
+            justifyContent: 'space-between',
+          }}
+        >
+          <Typography variant="caption" color="text.secondary">
+            Blog List — a calm place to read and write.
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            Built with the MERN stack
+          </Typography>
+        </Stack>
+      </Box>
+    </Box>
   )
 }
 

@@ -4,7 +4,11 @@ const loginRouter = require('express').Router()
 const User = require('../models/user')
 
 loginRouter.post('/', async (request, response) => {
-  const { username, password } = request.body
+  const { password } = request.body
+  const username =
+    typeof request.body.username === 'string'
+      ? request.body.username.trim()
+      : request.body.username
 
   const user = await User.findOne({ username })
   const passwordCorrect =
@@ -23,7 +27,12 @@ loginRouter.post('/', async (request, response) => {
 
   const token = jwt.sign(userForToken, process.env.SECRET)
 
-  response.status(200).send({ token, username: user.username, name: user.name })
+  response.status(200).send({
+    token,
+    id: user._id.toString(),
+    username: user.username,
+    name: user.name,
+  })
 })
 
 module.exports = loginRouter

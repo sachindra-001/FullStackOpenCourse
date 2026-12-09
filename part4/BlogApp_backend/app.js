@@ -4,17 +4,11 @@ const mongoose = require('mongoose')
 const config = require('./utils/config')
 const logger = require('./utils/logger')
 const middleware = require('./utils/middleware')
-const blogRouter = (() => {
-  try {
-    return require('./controller/blog')
-  } catch (e) {
-    console.error('❌ FAILED TO LOAD BLOG ROUTER:', e.message)
-    throw e
-  }
-})()
+const blogRouter = require('./controller/blog')
 const loginRouter = require('./controller/login')
 
 const usersRouter = require('./controller/user')
+const commentRouter = require('./controller/comment')
 
 const app = express()
 app.use(cors())
@@ -31,11 +25,12 @@ mongoose
 
 app.use(express.json())
 app.use(middleware.requestLogger)
+app.use(middleware.tokenExtractor)
 
 app.use('/api/blogs', blogRouter)
-console.log('BLOG ROUTER REGISTERED')
 app.use('/api/users', usersRouter)
 app.use('/api/login', loginRouter)
+app.use('/api/comments', commentRouter)
 
 if (process.env.NODE_ENV === 'test') {
   const testingRouter = require('./controller/testing')
@@ -43,5 +38,7 @@ if (process.env.NODE_ENV === 'test') {
 }
 
 app.use(express.static('dist'))
+app.use(middleware.unknownEndpoint)
+app.use(middleware.errorHandler)
 
 module.exports = app

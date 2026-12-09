@@ -1,5 +1,46 @@
-.notification {
-  border: 1px solid;
-  padding: 10px;
-  margin-bottom: 10px;
+:root {
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+::selection {
+  background: #a63f24;
+  color: #fff8f0;
+}
+
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -56px;
+  z-index: 1400;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #211c17;
+  color: #fff8f0;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top 150ms ease;
+}
+
+.skip-link:focus {
+  top: 12px;
+  outline: 2px solid #f5efe4;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
